@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { emailProblem } from "@/lib/email";
 import { provisionAthleteForContact } from "@/lib/athlete-provision";
 import { formatVcn } from "@/lib/utils";
 import { GATEWAY_LABEL, payLinkGatewayFor } from "@/lib/pay-links";
@@ -484,6 +485,11 @@ export default function ContactDetailPage({ params }: { params: Promise<{ id: st
 
   const saveEdits = async () => {
     if (!form) return;
+    const emailIssue = emailProblem(form.email);
+    if (emailIssue) {
+      toast.error(emailIssue);
+      return;
+    }
     setSaving(true);
     try {
       await api.crm.update(id, {
@@ -717,7 +723,7 @@ export default function ContactDetailPage({ params }: { params: Promise<{ id: st
                   <div className="space-y-3">
                     <TextField label="First name" value={form.firstName} onChange={(v) => upd("firstName", v)} />
                     <TextField label="Last name" value={form.lastName} onChange={(v) => upd("lastName", v)} />
-                    <TextField label="Email" type="email" value={form.email} onChange={(v) => upd("email", v)} />
+                    <TextField label="Email" type="email" value={form.email} onChange={(v) => upd("email", v)} error={emailProblem(form.email)} />
                     <p className="-mt-1 text-xs text-muted-foreground">
                       Must be unique across contacts. Leave blank for phone-only records.
                     </p>
@@ -1227,12 +1233,14 @@ function TextField({
   onChange,
   type,
   placeholder,
+  error,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   type?: string;
   placeholder?: string;
+  error?: string | null;
 }) {
   return (
     <div className="space-y-1.5">
@@ -1241,8 +1249,10 @@ function TextField({
         type={type}
         value={value}
         placeholder={placeholder}
+        aria-invalid={!!error}
         onChange={(e) => onChange(e.target.value)}
       />
+      {error && <p className="text-xs text-destructive">{error}</p>}
     </div>
   );
 }

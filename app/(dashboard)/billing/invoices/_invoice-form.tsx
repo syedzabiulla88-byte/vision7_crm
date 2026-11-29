@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
 import { api } from "@/lib/api";
+import { emailProblem } from "@/lib/email";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -255,6 +256,10 @@ export function InvoiceForm({ editing }: InvoiceFormProps) {
       toast.error("Customer name is required");
       return;
     }
+    if (recipientType === "walkin" && emailProblem(customerEmail)) {
+      toast.error(emailProblem(customerEmail) as string);
+      return;
+    }
     const payload = buildPayload();
     if (!payload.items.length) {
       toast.error("At least one line item is required");
@@ -433,7 +438,11 @@ export function InvoiceForm({ editing }: InvoiceFormProps) {
                         value={customerEmail}
                         onChange={(e) => setCustomerEmail(e.target.value)}
                         placeholder="customer@example.com"
+                        aria-invalid={!!emailProblem(customerEmail)}
                       />
+                      {emailProblem(customerEmail) && (
+                        <p className="text-xs text-destructive">{emailProblem(customerEmail)}</p>
+                      )}
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="cust-phone">Phone</Label>
