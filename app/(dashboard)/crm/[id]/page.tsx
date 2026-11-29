@@ -2310,7 +2310,7 @@ function AssignPlanDialog({
         const res = await api.plans.list({ limit: 1000 });
         if (cancelled) return;
         const rows = Array.isArray(res) ? res : (res as any)?.data || [];
-        setPlans(rows.filter((p: any) => p.active !== false));
+        setPlans(rows.filter((p: any) => p.isActive !== false));
       } catch (err) {
         if (!cancelled) {
           toast.error(err instanceof Error ? err.message : "Failed to load plans");

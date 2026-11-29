@@ -1597,7 +1597,7 @@ function NewMemberDialog({
   // Load plans once so a real plan can be attached at member creation.
   useEffect(() => {
     api.plans
-      .list({ limit: 1000 })
+      .list({ limit: 1000, isActive: true })
       .then((res: any) => setPlans(Array.isArray(res) ? res : res?.data || []))
       .catch(() => setPlans([]))
       .finally(() => setPlansLoading(false));
@@ -3632,7 +3632,7 @@ function FamilyMembersDialog({
   // service, so those are excluded from the picker.
   useEffect(() => {
     api.plans
-      .list({ limit: 1000 })
+      .list({ limit: 1000, isActive: true })
       .then((res: any) => setPlans(Array.isArray(res) ? res : res?.data || []))
       .catch(() => setPlans([]))
       .finally(() => setPlansLoading(false));
@@ -4418,7 +4418,7 @@ function AssignMembershipDialog({
   useEffect(() => {
     (async () => {
       try {
-        const pRes = await api.plans.list({ limit: 1000 });
+        const pRes = await api.plans.list({ limit: 1000, isActive: true });
         setPlans(Array.isArray(pRes) ? pRes : (pRes as any)?.data || []);
       } catch (err: any) {
         toast.error(err?.message || "Failed to load plans");
