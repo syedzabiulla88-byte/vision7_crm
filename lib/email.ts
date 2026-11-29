@@ -28,11 +28,47 @@ export function isValidEmail(email: string): boolean {
   return TLD_RE.test(labels[labels.length - 1]);
 }
 
-/** A short message when the address is filled in but malformed, else null. Blank is fine. */
+// Mailbox providers that only exist on .com (plus the common .com slips). ".cm" and
+// ".co" are real country endings, so they are only treated as slips on these names
+// ("gmail.cm" is never right) and not on company domains.
+const PROVIDERS = ["gmail", "hotmail", "yahoo", "outlook", "icloud"];
+const PROVIDER_SLIPS = new Set(["cm", "co", "om", "con", "conm", "comm", "cmo", "ocm", "cim", "vom", "xom", "coom", "cpm", "clm", "comn", "comk"]);
+// Endings that only ever appear as a slip for ".com" on any domain.
+const COM_SLIPS = new Set(["con", "conm", "comm", "cmo", "ocm", "vom", "xom", "cim", "coom", "cpm", "clm", "comn", "comk"]);
+// Frequent misspellings of the provider names themselves.
+const NAME_TYPOS: Record<string, string> = {
+  gmial: "gmail", gamil: "gmail", gnail: "gmail", gmai: "gmail", gmaill: "gmail", gmeil: "gmail", gmal: "gmail",
+  hotmial: "hotmail", hotmal: "hotmail", hotmai: "hotmail", hotamil: "hotmail",
+  yaho: "yahoo", yahooo: "yahoo", yhoo: "yahoo",
+  outlok: "outlook", outloo: "outlook", outllook: "outlook",
+  iclod: "icloud",
+};
+
+/** A corrected address when the input has an obvious slip, else null. */
+export function suggestEmailFix(email: string): string | null {
+  const e = String(email ?? "").trim();
+  const at = e.lastIndexOf("@");
+  if (at < 1) return null;
+  const local = e.slice(0, at);
+  const labels = e.slice(at + 1).toLowerCase().split(".");
+  if (labels.length < 2) return null;
+  const name = labels[0];
+  const rest = labels.slice(1).join(".");
+  if (NAME_TYPOS[name] && (rest === "com" || PROVIDER_SLIPS.has(rest))) return `${local}@${NAME_TYPOS[name]}.com`;
+  if (PROVIDERS.includes(name) && PROVIDER_SLIPS.has(rest)) return `${local}@${name}.com`;
+  const tld = labels[labels.length - 1];
+  if (labels.length >= 2 && COM_SLIPS.has(tld)) return `${local}@${labels.slice(0, -1).join(".")}.com`;
+  return null;
+}
+
+/** A short message when the address is filled in but malformed or mistyped, else null. Blank is fine. */
 export function emailProblem(email: string | null | undefined): string | null {
   const e = String(email ?? "").trim();
   if (!e) return null;
-  if (isValidEmail(e)) return null;
+  if (isValidEmail(e)) {
+    const fix = suggestEmailFix(e);
+    return fix ? `Looks mistyped. Did you mean ${fix}?` : null;
+  }
   if (/[.\s]$/.test(e)) return "Email can't end with a full stop or space. Remove it.";
   if (!e.includes("@")) return "Email must contain an @ sign.";
   return "Enter a valid email address, like name@example.com.";
