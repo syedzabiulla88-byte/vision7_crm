@@ -172,6 +172,9 @@ export default function NewContactPage() {
   const [saving, setSaving] = useState(false);
   const [emailTouched, setEmailTouched] = useState(false);
   const emailIssue = emailProblem(form.email);
+  // Red as soon as it has an "@" and is wrong (so a stray full stop shows at once),
+  // or once the field was left / Save was pressed.
+  const showEmailIssue = !!emailIssue && (emailTouched || form.email.includes("@"));
 
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) =>
     setForm((f) => ({ ...f, [k]: v }));
@@ -185,6 +188,7 @@ export default function NewContactPage() {
     if (emailIssue) {
       setEmailTouched(true);
       toast.error(emailIssue);
+      document.getElementById("email")?.focus();
       return;
     }
     if (!form.phone.trim()) {
@@ -283,9 +287,9 @@ export default function NewContactPage() {
                 value={form.email}
                 onChange={(e) => set("email", e.target.value)}
                 onBlur={() => setEmailTouched(true)}
-                aria-invalid={emailTouched && !!emailIssue}
+                aria-invalid={showEmailIssue}
               />
-              {emailTouched && emailIssue && (
+              {showEmailIssue && (
                 <p className="text-xs text-destructive">{emailIssue}</p>
               )}
             </div>
