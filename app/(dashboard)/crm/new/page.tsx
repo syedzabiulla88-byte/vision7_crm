@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { emailProblem } from "@/lib/email";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -169,6 +170,8 @@ export default function NewContactPage() {
   const router = useRouter();
   const [form, setForm] = useState<FormState>(INITIAL);
   const [saving, setSaving] = useState(false);
+  const [emailTouched, setEmailTouched] = useState(false);
+  const emailIssue = emailProblem(form.email);
 
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) =>
     setForm((f) => ({ ...f, [k]: v }));
@@ -177,6 +180,11 @@ export default function NewContactPage() {
     e.preventDefault();
     if (!form.firstName.trim() || !form.email.trim()) {
       toast.error("First name and email are required");
+      return;
+    }
+    if (emailIssue) {
+      setEmailTouched(true);
+      toast.error(emailIssue);
       return;
     }
     if (!form.phone.trim()) {
@@ -274,7 +282,12 @@ export default function NewContactPage() {
                 required
                 value={form.email}
                 onChange={(e) => set("email", e.target.value)}
+                onBlur={() => setEmailTouched(true)}
+                aria-invalid={emailTouched && !!emailIssue}
               />
+              {emailTouched && emailIssue && (
+                <p className="text-xs text-destructive">{emailIssue}</p>
+              )}
             </div>
             <div className="space-y-2">
               <Label htmlFor="phone">
