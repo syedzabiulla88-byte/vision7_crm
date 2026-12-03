@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { emailProblem } from "@/lib/email";
+import { assignDateError } from "@/lib/date-range";
 import { provisionAthleteForContact } from "@/lib/athlete-provision";
 import { formatVcn } from "@/lib/utils";
 import { GATEWAY_LABEL, payLinkGatewayFor } from "@/lib/pay-links";
@@ -2357,6 +2358,16 @@ function AssignPlanDialog({
   const linkedAthleteId = contact?.linkedAthleteId;
   const needsAthleteDetails = requiresAthlete && !linkedAthleteId;
 
+  // Blocks a same-day or missing end date on plans that run longer than a day.
+  const dateError = planId
+    ? assignDateError(startDate, endDate, [selectedPlan, ...extraPlanIds.map((id) => plans.find((p) => p.id === id))])
+    : null;
+
+  // A different plan must not inherit the previous plan's end date.
+  useEffect(() => {
+    setEndDate("");
+  }, [planId]);
+
   // Auto-fill end date from the plan's durationDays when plan or start date changes.
   useEffect(() => {
     if (!selectedPlan?.durationDays || !startDate) return;
@@ -2381,6 +2392,11 @@ function AssignPlanDialog({
     e.preventDefault();
     if (!planId) {
       toast.error("Pick a plan to assign.");
+      return;
+    }
+    if (dateError) {
+      toast.error(dateError);
+      document.getElementById("assign-end")?.focus();
       return;
     }
     // Academy plans need a complete athlete profile when the contact has none yet.
@@ -2726,13 +2742,16 @@ function AssignPlanDialog({
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="assign-end">End date (optional)</Label>
+              <Label htmlFor="assign-end">End date</Label>
               <Input
                 id="assign-end"
                 type="date"
+                min={startDate || undefined}
+                aria-invalid={!!dateError}
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
               />
+              {dateError && <p className="text-xs text-destructive">{dateError}</p>}
             </div>
           </div>
 

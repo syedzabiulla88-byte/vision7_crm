@@ -1,6 +1,6 @@
 "use client";
 
-import { endDateError } from "@/lib/date-range";
+import { assignDateError, endDateError } from "@/lib/date-range";
 import { orderMemberships, displayStatus } from "@/lib/current-membership";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -1633,6 +1633,10 @@ function NewMemberDialog({
     }
   }, [planOptions, form.planId]);
 
+  const newMemberDateError = form.planId
+    ? assignDateError(form.startDate, form.endDate, [form.planId, ...extraPlanIds].map((id) => plans.find((p) => p.id === id)))
+    : null;
+
   // Auto-fill the end date from the plan's durationDays when plan/start changes.
   useEffect(() => {
     if (!form.planId || !form.startDate) return;
@@ -1715,7 +1719,11 @@ function NewMemberDialog({
     // free-plan detection, gateway gating) care about the invoice total.
     const planPrice = primaryPlanPrice + extrasPrice;
 
-    const rangeErr = endDateError(form.startDate, form.endDate);
+    const rangeErr = assignDateError(
+      form.startDate,
+      form.endDate,
+      [form.planId, ...extraPlanIds].map((id) => plans.find((p) => p.id === id)),
+    );
     if (rangeErr) {
       toast.error(rangeErr);
       return;
@@ -2237,12 +2245,12 @@ function NewMemberDialog({
                     id="nm-end"
                     type="date"
                     min={form.startDate || undefined}
-                    aria-invalid={!!endDateError(form.startDate, form.endDate)}
+                    aria-invalid={!!newMemberDateError}
                     value={form.endDate}
                     onChange={(e) => set("endDate", e.target.value)}
                   />
-                  {endDateError(form.startDate, form.endDate) && (
-                    <p className="mt-1 text-xs text-destructive">{endDateError(form.startDate, form.endDate)}</p>
+                  {newMemberDateError && (
+                    <p className="mt-1 text-xs text-destructive">{newMemberDateError}</p>
                   )}
                 </Field>
               </div>
@@ -4543,6 +4551,15 @@ function AssignMembershipDialog({
     return () => clearTimeout(handle);
   }, [search]);
 
+  const dateError = planId
+    ? assignDateError(startDate, endDate, [planId, ...extraPlanIds].map((id) => plans.find((p) => p.id === id)))
+    : null;
+
+  // A different plan must not inherit the previous plan's end date.
+  useEffect(() => {
+    setEndDate("");
+  }, [planId]);
+
   // Auto-fill end date when plan changes if it has durationDays
   useEffect(() => {
     if (!planId || !startDate) return;
@@ -4680,6 +4697,11 @@ function AssignMembershipDialog({
     }
     if (!planId) {
       toast.error("Plan is required");
+      return;
+    }
+    if (dateError) {
+      toast.error(dateError);
+      document.getElementById("am-end")?.focus();
       return;
     }
     // Academy plans need a complete athlete profile when the contact has none yet.
@@ -5213,9 +5235,12 @@ function AssignMembershipDialog({
                 <Input
                   id="am-end"
                   type="date"
+                  min={startDate || undefined}
+                  aria-invalid={!!dateError}
                   value={endDate}
                   onChange={(e) => setEndDate(e.target.value)}
                 />
+                {dateError && <p className="mt-1 text-xs text-destructive">{dateError}</p>}
               </Field>
 
               <Field label="Assigned trainer (PT)">
