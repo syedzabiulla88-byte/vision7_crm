@@ -86,6 +86,8 @@ export interface Invoice {
   number?: string;
   invoiceNumber?: string;
   status?: string;
+  /** Department of the plan(s) billed ("Mixed" when several); null when none is known. */
+  department?: string | null;
   issueDate?: string | null;
   dueDate?: string | null;
   // Date the customer's signed instalment/membership agreement was executed —

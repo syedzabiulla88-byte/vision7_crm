@@ -25,6 +25,7 @@ import { ArrowLeft, Plus, Close } from "@/lib/icons";
 import {
   PLAN_TYPES,
   BILLING_CYCLES,
+  DEPARTMENTS,
   type Plan,
 } from "./plan-constants";
 
@@ -33,6 +34,7 @@ interface PlanFormState {
   description: string;
   type: string;
   category: string;
+  department: string;
   price: string;
   billingCycle: string;
   durationDays: string;
@@ -58,6 +60,7 @@ function emptyPlan(): PlanFormState {
     description: "",
     type: "ACADEMY",
     category: "academy",
+    department: "",
     price: "",
     billingCycle: "monthly",
     durationDays: "",
@@ -88,6 +91,7 @@ function fromPlan(initial: Plan): PlanFormState {
     description: initial.description || "",
     type: selectorType,
     category: initial.category || (selectorType === "ACADEMY" ? "academy" : "leisure"),
+    department: initial.department || "",
     price: initial.price != null ? String(initial.price) : "",
     billingCycle: initial.billingCycle || "monthly",
     durationDays: initial.durationDays != null ? String(initial.durationDays) : "",
@@ -200,6 +204,7 @@ export function PlanForm({ initial, editingId, readOnly = false }: PlanFormProps
         description: form.description.trim() || undefined,
         type: form.type,
         category: form.type === "ACADEMY" ? "academy" : "leisure",
+        department: form.department || null,
         price: Number(form.price) || 0,
         billingCycle: form.billingCycle,
         durationDays: form.durationDays === "" ? undefined : Number(form.durationDays),
@@ -302,6 +307,28 @@ export function PlanForm({ initial, editingId, readOnly = false }: PlanFormProps
                   onChange={(e) => set("description", e.target.value)}
                   placeholder="Short description shown to athletes."
                 />
+              </div>
+              <div className="space-y-2">
+                <Label>Department</Label>
+                <Select
+                  value={form.department || "none"}
+                  onValueChange={(v) => set("department", v === "none" ? "" : ((v as string) ?? ""))}
+                >
+                  <SelectTrigger className="w-full md:w-1/2">
+                    <SelectValue placeholder="Not set" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Not set</SelectItem>
+                    {DEPARTMENTS.map((d) => (
+                      <SelectItem key={d} value={d}>
+                        {d}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  Used by invoice reports to show whether a sale is Academy, Gym, Indoor Games, etc.
+                </p>
               </div>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div className="space-y-2">

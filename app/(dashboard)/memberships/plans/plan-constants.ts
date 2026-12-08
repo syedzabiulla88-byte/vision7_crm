@@ -33,6 +33,18 @@ export const CATEGORIES: PlanOption[] = [
   { value: "other", label: "Other" },
 ];
 
+/** Reporting departments — must match DEPARTMENTS in the backend's plan-department.util.ts. */
+export const DEPARTMENTS = [
+  "Academy",
+  "Gym",
+  "Indoor Games",
+  "Padel",
+  "Physio",
+  "Personal Training",
+  "Swim",
+  "Other",
+] as const;
+
 export const CATEGORY_LABELS: Record<string, string> = {
   "academy-junior": "Academy Junior",
   "academy-elite": "Academy Elite",
@@ -70,6 +82,8 @@ export interface Plan {
   description?: string | null;
   type?: PlanType | string | null;
   category?: string | null;
+  /** Reporting department (invoice reports / filters); null until classified. */
+  department?: string | null;
   price?: number | null;
   billingCycle?: string | null;
   durationDays?: number | null;
