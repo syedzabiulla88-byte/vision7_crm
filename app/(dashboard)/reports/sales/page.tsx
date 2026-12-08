@@ -1,8 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
+import Link from "next/link";
 
-import { api } from "@/lib/api";
+import { api, type SalesInvoiceRow } from "@/lib/api";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 import {
   Table,
   TableBody,
@@ -19,6 +22,7 @@ import {
   downloadCsv,
   useRangeQuery,
   formatSAR,
+  formatDate,
   type RangeValue,
 } from "../_shared";
 
@@ -45,7 +49,18 @@ interface SalesReport {
 
 export default function SalesReportPage() {
   const [range, setRange] = useState<RangeValue>("90d");
-  const params = useRangeQuery(range);
+  // Custom From/To (plain dates) override the preset buttons; picking a preset clears them.
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const presetParams = useRangeQuery(range);
+  const custom = Boolean(fromDate || toDate);
+  const params: Record<string, string> = custom
+    ? { ...(fromDate ? { from: fromDate } : {}), ...(toDate ? { to: toDate } : {}) }
+    : presetParams;
+  const rangeLabel = custom ? `${fromDate || "start"}_to_${toDate || "today"}` : range;
+  // Salesperson whose invoices are expanded under their row ("unassigned" = no rep).
+  const [openRep, setOpenRep] = useState<string | null>(null);
+  const [repInvoices, setRepInvoices] = useState<SalesInvoiceRow[] | null>(null);
   const [data, setData] = useState<SalesReport | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -60,12 +75,42 @@ export default function SalesReportPage() {
     return () => {
       cancelled = true;
     };
+    setOpenRep(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [range]);
+  }, [range, fromDate, toDate]);
+
+  useEffect(() => {
+    if (!openRep) return;
+    let cancelled = false;
+    api.reports
+      .salesInvoices({ salesUserId: openRep, ...params })
+      .then((d) => !cancelled && setRepInvoices(d.invoices))
+      .catch(() => !cancelled && setRepInvoices([]));
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openRep, range, fromDate, toDate]);
+
+  const repCsv = (name: string) => {
+    if (!repInvoices?.length) return;
+    downloadCsv(
+      `sales-${name.replace(/\s+/g, "-")}-${rangeLabel}.csv`,
+      repInvoices.map((i) => ({
+        invoice: i.number,
+        date: i.issueDate?.slice(0, 10),
+        customer: i.customer,
+        department: i.department || "",
+        status: i.status,
+        amount: i.total,
+        paid: i.amountPaid,
+      })),
+    );
+  };
 
   const csv = () => {
     if (!data) return;
-    downloadCsv(`sales-by-rep-${range}.csv`, [
+    downloadCsv(`sales-by-rep-${rangeLabel}.csv`, [
       ...data.rows.map((r) => ({
         salesperson: r.salesUserName,
         invoices: r.invoices,
@@ -90,8 +135,45 @@ export default function SalesReportPage() {
       title="Sales by Salesperson"
       subtitle="Every invoice in range credited to the rep picked at assignment / invoicing."
       range={range}
-      onChangeRange={setRange}
+      onChangeRange={(r) => {
+        setFromDate("");
+        setToDate("");
+        setRange(r);
+      }}
       onDownload={data?.rows?.length ? csv : undefined}
+      actions={
+        <div className="flex items-center gap-1.5">
+          <Input
+            type="date"
+            aria-label="From date"
+            value={fromDate}
+            max={toDate || undefined}
+            onChange={(e) => setFromDate(e.target.value)}
+            className="h-8 w-36"
+          />
+          <span className="text-xs text-muted-foreground">to</span>
+          <Input
+            type="date"
+            aria-label="To date"
+            value={toDate}
+            min={fromDate || undefined}
+            onChange={(e) => setToDate(e.target.value)}
+            className="h-8 w-36"
+          />
+          {custom && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setFromDate("");
+                setToDate("");
+              }}
+            >
+              Clear
+            </Button>
+          )}
+        </div>
+      }
     >
       {loading || !data ? (
         <Loading />
@@ -118,16 +200,87 @@ export default function SalesReportPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {data.rows.map((r) => (
-                  <TableRow key={r.salesUserId || "unassigned"}>
-                    <TableCell className="font-medium">{r.salesUserName}</TableCell>
-                    <TableCell className="text-right">{r.invoices}</TableCell>
-                    <TableCell className="text-right">{r.memberships}</TableCell>
-                    <TableCell className="text-right">{formatSAR(r.billed)}</TableCell>
-                    <TableCell className="text-right">{formatSAR(r.collected)}</TableCell>
-                    <TableCell className="text-right">{formatSAR(r.outstanding)}</TableCell>
-                  </TableRow>
-                ))}
+                {data.rows.map((r) => {
+                  const key = r.salesUserId || "unassigned";
+                  const open = openRep === key;
+                  return (
+                    <Fragment key={key}>
+                      <TableRow
+                        className="cursor-pointer hover:bg-muted/50"
+                        onClick={() => {
+                          setRepInvoices(null);
+                          setOpenRep(open ? null : key);
+                        }}
+                      >
+                        <TableCell className="font-medium">
+                          {open ? "▾" : "▸"} {r.salesUserName}
+                        </TableCell>
+                        <TableCell className="text-right">{r.invoices}</TableCell>
+                        <TableCell className="text-right">{r.memberships}</TableCell>
+                        <TableCell className="text-right">{formatSAR(r.billed)}</TableCell>
+                        <TableCell className="text-right">{formatSAR(r.collected)}</TableCell>
+                        <TableCell className="text-right">{formatSAR(r.outstanding)}</TableCell>
+                      </TableRow>
+                      {open && (
+                        <TableRow>
+                          <TableCell colSpan={6} className="bg-muted/30 p-3">
+                            {repInvoices === null ? (
+                              <Skeleton className="h-24 w-full" />
+                            ) : (
+                              <div className="space-y-2">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-xs text-muted-foreground">
+                                    {repInvoices.length} invoice{repInvoices.length === 1 ? "" : "s"} for{" "}
+                                    {r.salesUserName}
+                                  </span>
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={!repInvoices.length}
+                                    onClick={() => repCsv(r.salesUserName)}
+                                  >
+                                    CSV
+                                  </Button>
+                                </div>
+                                <Table>
+                                  <TableHeader>
+                                    <TableRow>
+                                      <TableHead>Invoice #</TableHead>
+                                      <TableHead>Date</TableHead>
+                                      <TableHead>Customer / member</TableHead>
+                                      <TableHead>Department</TableHead>
+                                      <TableHead>Status</TableHead>
+                                      <TableHead className="text-right">Amount</TableHead>
+                                    </TableRow>
+                                  </TableHeader>
+                                  <TableBody>
+                                    {repInvoices.map((i) => (
+                                      <TableRow key={i.id}>
+                                        <TableCell>
+                                          <Link
+                                            href={`/billing/invoices/${i.id}`}
+                                            className="font-medium underline-offset-2 hover:underline"
+                                          >
+                                            {i.number}
+                                          </Link>
+                                        </TableCell>
+                                        <TableCell>{formatDate(i.issueDate)}</TableCell>
+                                        <TableCell>{i.customer || "—"}</TableCell>
+                                        <TableCell>{i.department || "—"}</TableCell>
+                                        <TableCell>{i.status}</TableCell>
+                                        <TableCell className="text-right">{formatSAR(i.total)}</TableCell>
+                                      </TableRow>
+                                    ))}
+                                  </TableBody>
+                                </Table>
+                              </div>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </Fragment>
+                  );
+                })}
                 {data.rows.length === 0 && (
                   <TableRow>
                     <TableCell
