@@ -49,6 +49,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Pagination } from "@/components/shared/pagination";
 import { shortGap } from "@/lib/invoice-number";
+import { DEPARTMENTS } from "@/app/(dashboard)/memberships/plans/plan-constants";
 import {
   Plus,
   Eye,
@@ -104,6 +105,7 @@ export default function InvoicesPage() {
   const [loading, setLoading] = useState(true);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const [departmentFilter, setDepartmentFilter] = useState<string>("ALL");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [searchInput, setSearchInput] = useState("");
@@ -144,6 +146,7 @@ export default function InvoicesPage() {
     try {
       const params: Record<string, unknown> = { page, limit: PAGE_SIZE };
       if (statusFilter !== "ALL") params.status = statusFilter;
+      if (departmentFilter !== "ALL") params.department = departmentFilter;
       if (fromDate) params.from = fromDate;
       if (toDate) params.to = toDate;
       if (search) params.search = search;
@@ -156,7 +159,7 @@ export default function InvoicesPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, statusFilter, fromDate, toDate, search]);
+  }, [page, statusFilter, departmentFilter, fromDate, toDate, search]);
 
   useEffect(() => {
     load();
@@ -251,7 +254,7 @@ export default function InvoicesPage() {
   };
 
   const hasFilters =
-    statusFilter !== "ALL" || Boolean(fromDate) || Boolean(toDate) || Boolean(searchInput);
+    statusFilter !== "ALL" || departmentFilter !== "ALL" || Boolean(fromDate) || Boolean(toDate) || Boolean(searchInput);
 
   // Export EVERY invoice matching the current filters (not just the visible
   // page) — walks the pagination server-side, capped at 5000 rows.
@@ -262,6 +265,7 @@ export default function InvoicesPage() {
       for (let p = 1; p <= 25; p++) {
         const params: Record<string, unknown> = { page: p, limit: 200 };
         if (statusFilter !== "ALL") params.status = statusFilter;
+        if (departmentFilter !== "ALL") params.department = departmentFilter;
         if (fromDate) params.from = fromDate;
         if (toDate) params.to = toDate;
         if (search) params.search = search;
@@ -294,6 +298,7 @@ export default function InvoicesPage() {
           return {
             number: inv.number || inv.invoiceNumber || inv.id,
             status: inv.status || "",
+            department: inv.department || "",
             customer:
               inv.customerName ||
               `${inv.athlete?.firstName ?? ""} ${inv.athlete?.lastName ?? ""}`.trim(),
@@ -316,7 +321,7 @@ export default function InvoicesPage() {
     } finally {
       setExporting(false);
     }
-  }, [statusFilter, fromDate, toDate, search]);
+  }, [statusFilter, departmentFilter, fromDate, toDate, search]);
 
   return (
     <div className="space-y-6">
@@ -396,6 +401,28 @@ export default function InvoicesPage() {
               </Select>
             </div>
             <div className="space-y-1.5">
+              <Label className="text-xs text-muted-foreground">Department</Label>
+              <Select
+                value={departmentFilter}
+                onValueChange={(v) => {
+                  setDepartmentFilter((v as string) ?? "ALL");
+                  setPage(1);
+                }}
+              >
+                <SelectTrigger className="w-full md:w-44">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">All departments</SelectItem>
+                  {DEPARTMENTS.map((d) => (
+                    <SelectItem key={d} value={d}>
+                      {d}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
               <Label htmlFor="from-date" className="text-xs text-muted-foreground">
                 Issued from
               </Label>
@@ -430,6 +457,7 @@ export default function InvoicesPage() {
                 variant="ghost"
                 onClick={() => {
                   setStatusFilter("ALL");
+                  setDepartmentFilter("ALL");
                   setFromDate("");
                   setToDate("");
                   setSearchInput("");
@@ -449,6 +477,7 @@ export default function InvoicesPage() {
                 <TableRow>
                   <TableHead>Invoice #</TableHead>
                   <TableHead>Recipient</TableHead>
+                  <TableHead>Department</TableHead>
                   <TableHead>Issued</TableHead>
                   <TableHead>Due</TableHead>
                   <TableHead>Next instalment</TableHead>
@@ -471,7 +500,7 @@ export default function InvoicesPage() {
                   ))
                 ) : filtered.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={9} className="h-32 text-center">
+                    <TableCell colSpan={10} className="h-32 text-center">
                       <div className="flex flex-col items-center gap-2 text-muted-foreground">
                         <FileText className="h-6 w-6" />
                         <p>
@@ -513,6 +542,7 @@ export default function InvoicesPage() {
                             )}
                           </span>
                         </TableCell>
+                        <TableCell className="text-sm">{inv.department || "—"}</TableCell>
                         <TableCell className="text-sm text-muted-foreground">
                           {formatDate(inv.issueDate)}
                         </TableCell>
