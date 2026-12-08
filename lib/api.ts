@@ -162,6 +162,17 @@ export interface SalesReport {
   totals: SalesReportTotals;
 }
 
+export interface SalesInvoiceRow {
+  id: string;
+  number: string;
+  issueDate: string;
+  status: string;
+  customer: string;
+  department: string | null;
+  total: number;
+  amountPaid: number;
+}
+
 // ─── Trainers & coaches report ────────────────────────────────────────────────
 export type TrainerSide = "ACADEMY" | "LEISURE";
 
@@ -514,6 +525,9 @@ export const api = {
     statements: (params?: Params) => apiFetch<any>(`/reports/statements${qs(params)}`),
     // Salesperson-wise sales — invoices / billed / collected per rep
     sales: (params?: Params) => apiFetch<SalesReport>(`/reports/sales${qs(params)}`),
+    // One salesperson's invoices in range (salesUserId "unassigned" = no rep)
+    salesInvoices: (params?: Params) =>
+      apiFetch<{ invoices: SalesInvoiceRow[] }>(`/reports/sales/invoices${qs(params)}`),
     trainers: (params?: Params) => apiFetch<TrainerReport>(`/reports/trainers${qs(params)}`),
     // §control-plane — cross-app KPI bundle for the dashboard / single pane of glass
     overview: () => apiFetch<any>(`/reports/overview`),
