@@ -46,6 +46,7 @@ import { Pagination } from "@/components/shared/pagination";
 import { PermissionGate } from "@/components/shared/permission-gate";
 import { usePermissions } from "@/components/hooks/use-permissions";
 import { Button } from "@/components/ui/button";
+import { DEPARTMENTS } from "@/app/(dashboard)/memberships/plans/plan-constants";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -194,6 +195,14 @@ function toDateInput(value: unknown): string {
 
 type Membership = any;
 
+/** Department + "joined" (membership start date) filters; empty string = not set. */
+interface ExtraFilters {
+  department: string;
+  joinedFrom: string;
+  joinedTo: string;
+}
+const NO_EXTRA: ExtraFilters = { department: "", joinedFrom: "", joinedTo: "" };
+
 /** Query for /memberships/grouped from the Members page's filters — shared by the list and the CSV export. */
 function groupedParams(f: {
   page: number;
@@ -205,6 +214,7 @@ function groupedParams(f: {
   plan: string;
   sort: string;
   gender: "ALL" | "MALE" | "FEMALE" | "UNSET";
+  extra?: ExtraFilters;
 }): Record<string, unknown> {
   const params: Record<string, unknown> = { page: f.page, limit: f.limit };
   const term = f.search.trim();
@@ -216,6 +226,9 @@ function groupedParams(f: {
   if (f.plan) params.planId = f.plan;
   if (f.sort !== "default") params.sort = f.sort;
   if (f.gender !== "ALL") params.gender = f.gender;
+  if (f.extra?.department) params.department = f.extra.department;
+  if (f.extra?.joinedFrom) params.joinedFrom = f.extra.joinedFrom;
+  if (f.extra?.joinedTo) params.joinedTo = f.extra.joinedTo;
   return params;
 }
 
@@ -471,6 +484,7 @@ export default function MembersPage() {
   // Plan / membership filter: shows only people holding a membership on that plan.
   const [planFilter, setPlanFilter] = useState<string>("");
   const [planList, setPlanList] = useState<any[]>([]);
+  const [extra, setExtra] = useState<ExtraFilters>(NO_EXTRA);
   const [sortFilter, setSortFilter] = useState<string>(initialStatus === "EXPIRING" ? "expiry" : "newest");
   const [coaches, setCoaches] = useState<any[]>([]);
   const [query, setQuery] = useState("");
@@ -559,11 +573,12 @@ export default function MembersPage() {
       plan = "",
       sort = "default",
       gender: "ALL" | "MALE" | "FEMALE" | "UNSET" = "ALL",
+      more: ExtraFilters = NO_EXTRA,
     ) => {
       setLoading(true);
       setError(null);
       try {
-        const params = groupedParams({ page: pageArg, limit: PAGE_SIZE, search, status, side, trainer, plan, sort, gender });
+        const params = groupedParams({ page: pageArg, limit: PAGE_SIZE, search, status, side, trainer, plan, sort, gender, extra: more });
         const result = await api.memberships.listGrouped(params);
         const rows: Person[] = Array.isArray(result) ? result : result?.data || [];
         setPeople(rows);
@@ -583,11 +598,11 @@ export default function MembersPage() {
   // status, side or trainer changes — all filtering happens server-side now.
   useEffect(() => {
     const t = setTimeout(
-      () => load(query, page, statusFilter, typeFilter, trainerFilter, planFilter, sortFilter, genderFilter),
+      () => load(query, page, statusFilter, typeFilter, trainerFilter, planFilter, sortFilter, genderFilter, extra),
       300,
     );
     return () => clearTimeout(t);
-  }, [query, page, statusFilter, typeFilter, trainerFilter, planFilter, sortFilter, genderFilter, load]);
+  }, [query, page, statusFilter, typeFilter, trainerFilter, planFilter, sortFilter, genderFilter, extra, load]);
 
   // Trainer pool for the trainer filter — loaded once. Every active staff
   // member, not just the Coach role: the club's trainers include gym trainers,
@@ -620,8 +635,8 @@ export default function MembersPage() {
   // Re-query keeping the current filters + page so the list doesn't reset after
   // create / edit / freeze actions.
   const reload = useCallback(
-    () => load(query, page, statusFilter, typeFilter, trainerFilter, planFilter, sortFilter, genderFilter),
-    [load, query, page, statusFilter, typeFilter, trainerFilter, planFilter, sortFilter, genderFilter],
+    () => load(query, page, statusFilter, typeFilter, trainerFilter, planFilter, sortFilter, genderFilter, extra),
+    [load, query, page, statusFilter, typeFilter, trainerFilter, planFilter, sortFilter, genderFilter, extra],
   );
 
   const memberLabel = (m: Membership) => displayName(m) || "this membership";
@@ -724,6 +739,7 @@ export default function MembersPage() {
             plan: planFilter,
             sort: sortFilter,
             gender: genderFilter,
+            extra,
           }),
         );
         const batch: Person[] = Array.isArray(result) ? result : result?.data || [];
@@ -753,6 +769,8 @@ export default function MembersPage() {
         typeFilter !== "ALL" ? typeFilter.toLowerCase() : "",
         genderFilter !== "ALL" ? (genderFilter === "UNSET" ? "gender-not-set" : genderFilter.toLowerCase()) : "",
         statusFilter !== "ALL" ? statusFilter.toLowerCase() : "",
+        extra.department ? extra.department.toLowerCase().replace(/\s+/g, "-") : "",
+        extra.joinedFrom || extra.joinedTo ? `joined-${extra.joinedFrom || "start"}-to-${extra.joinedTo || "today"}` : "",
       ].filter(Boolean);
       downloadCsv(`members${tag.length ? "-" + tag.join("-") : ""}-${new Date().toISOString().slice(0, 10)}.csv`, rows);
       toast.success(`Exported ${rows.length} membership row${rows.length === 1 ? "" : "s"} for ${all.length} ${all.length === 1 ? "person" : "people"}`);
@@ -899,6 +917,79 @@ export default function MembersPage() {
             </SelectContent>
           </Select>
         </div>
+      </div>
+
+      {/* Department + joined (membership start date) filters */}
+      <div className="flex flex-col gap-3 md:flex-row md:items-end">
+        <div className="md:w-52">
+          <Label className="mb-1.5 block text-xs text-muted-foreground">Department</Label>
+          <Select
+            items={[{ value: "ALL", label: "All departments" }, ...DEPARTMENTS.map((d) => ({ value: d, label: d }))]}
+            value={extra.department || "ALL"}
+            onValueChange={(v) => {
+              setExtra((e) => ({ ...e, department: !v || v === "ALL" ? "" : v }));
+              setPage(1);
+            }}
+          >
+            <SelectTrigger className="w-full" aria-label="Filter by department">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">All departments</SelectItem>
+              {DEPARTMENTS.map((d) => (
+                <SelectItem key={d} value={d}>
+                  {d}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div>
+          <Label htmlFor="joined-from" className="mb-1.5 block text-xs text-muted-foreground">
+            Joined from
+          </Label>
+          <Input
+            id="joined-from"
+            type="date"
+            value={extra.joinedFrom}
+            max={extra.joinedTo || undefined}
+            onChange={(e) => {
+              setExtra((x) => ({ ...x, joinedFrom: e.target.value }));
+              setPage(1);
+            }}
+            className="w-full md:w-44"
+          />
+        </div>
+        <div>
+          <Label htmlFor="joined-to" className="mb-1.5 block text-xs text-muted-foreground">
+            Joined to
+          </Label>
+          <Input
+            id="joined-to"
+            type="date"
+            value={extra.joinedTo}
+            min={extra.joinedFrom || undefined}
+            onChange={(e) => {
+              setExtra((x) => ({ ...x, joinedTo: e.target.value }));
+              setPage(1);
+            }}
+            className="w-full md:w-44"
+          />
+        </div>
+        {(extra.department || extra.joinedFrom || extra.joinedTo) && (
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setExtra(NO_EXTRA);
+              setPage(1);
+            }}
+          >
+            Clear
+          </Button>
+        )}
+        <p className="text-xs text-muted-foreground md:ml-auto md:max-w-xs">
+          &quot;Joined&quot; is the membership start date, so renewals count.
+        </p>
       </div>
 
       {/* Status filter + search */}
