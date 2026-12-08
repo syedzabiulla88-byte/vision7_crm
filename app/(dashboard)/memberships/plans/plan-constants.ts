@@ -43,6 +43,7 @@ export const DEPARTMENTS = [
   "Personal Training",
   "Swim",
   "V7 Cafe",
+  "RFID Band",
   "Other",
 ] as const;
 
