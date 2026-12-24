@@ -53,6 +53,7 @@ import {
 // ─── Types ────────────────────────────────────────────────────────────────
 
 import { malaebBadge, MALAEB_TONE_CLASS } from "@/lib/malaeb-badge";
+import { PAYMENT_FILTERS, TAB_ALL, TAB_OTHER, buildBookingTabs, inTab, matchesPayment, type PaymentFilter } from "@/lib/booking-tabs";
 
 type BookingStatus = "PENDING" | "CONFIRMED" | "COMPLETED" | "CANCELLED";
 type ViewMode = "day" | "week" | "month";
@@ -92,6 +93,9 @@ interface Booking {
   currency?: string | null;
   notes?: string | null;
   externalSource?: string | null;
+  /** PAID | AWAITING | UNPAID | REFUNDED | NONE (staff-made, no invoice). */
+  paymentStatus?: string | null;
+  invoice?: { id: string; number: string; status: string } | null;
 }
 
 interface Facility {
@@ -197,6 +201,24 @@ function StatusBadge({ status }: { status: string | undefined }) {
   );
 }
 
+const PAYMENT_BADGE: Record<string, { label: string; cls: string }> = {
+  PAID: { label: "PAID", cls: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" },
+  AWAITING: { label: "AWAITING PAYMENT", cls: "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400" },
+  UNPAID: { label: "UNPAID", cls: "border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-400" },
+  REFUNDED: { label: "REFUNDED", cls: "border-border bg-muted/40 text-muted-foreground" },
+};
+
+/** Online-payment state. Bookings staff made by hand have no invoice, so they show nothing. */
+function PaymentBadge({ booking }: { booking: { paymentStatus?: string | null } }) {
+  const p = PAYMENT_BADGE[String(booking.paymentStatus || "")];
+  if (!p) return null;
+  return (
+    <Badge variant="outline" className={p.cls}>
+      {p.label}
+    </Badge>
+  );
+}
+
 function MalaebTag({ booking }: { booking: { externalSource?: string | null } }) {
   const m = malaebBadge(booking);
   if (!m) return null;
@@ -231,8 +253,10 @@ export default function BookingsPage() {
     d.setHours(0, 0, 0, 0);
     return d;
   });
-  const [facilityFilter, setFacilityFilter] = useState<string>("ALL");
+  // The tab is the facility filter: "ALL", "OTHER" (everything except padel and pitches) or a facility id.
+  const [facilityFilter, setFacilityFilter] = useState<string>(TAB_ALL);
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>("ALL");
 
   // Range based on the active view.
   const range = useMemo(() => {
@@ -252,7 +276,7 @@ export default function BookingsPage() {
         api.bookings.list({
           from: fmtISO(range.from),
           to: fmtISO(range.to),
-          facilityId: facilityFilter !== "ALL" ? facilityFilter : undefined,
+          facilityId: facilityFilter !== TAB_ALL && facilityFilter !== TAB_OTHER ? facilityFilter : undefined,
           status: statusFilter !== "ALL" ? statusFilter : undefined,
           limit: 200,
         }),
@@ -334,7 +358,15 @@ export default function BookingsPage() {
     return cursor.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
   }, [view, cursor, range.from, range.to]);
 
-  const pending = bookings.filter((b) => String(b.status).toUpperCase() === "PENDING").length;
+  const tabs = useMemo(() => buildBookingTabs(facilities), [facilities]);
+  // "Other" and the payment filter are applied here; a single facility is filtered by the server.
+  const visible = useMemo(
+    () => bookings.filter((b) => inTab(facilityFilter, b) && matchesPayment(paymentFilter, b.paymentStatus)),
+    [bookings, facilityFilter, paymentFilter],
+  );
+
+  const pending = visible.filter((b) => String(b.status).toUpperCase() === "PENDING").length;
+  const awaitingPayment = visible.filter((b) => b.paymentStatus === "AWAITING").length;
 
   return (
     <div className="space-y-6">
@@ -351,6 +383,26 @@ export default function BookingsPage() {
           </PermissionGate>
         }
       />
+
+      {/* One tab for Padel, one per pitch */}
+      <div role="tablist" aria-label="Facility" className="flex flex-wrap gap-1.5">
+        {tabs.map((t) => (
+          <button
+            key={t.value}
+            type="button"
+            role="tab"
+            aria-selected={facilityFilter === t.value}
+            onClick={() => setFacilityFilter(t.value)}
+            className={`rounded-md border px-3 py-1.5 text-sm font-medium transition-colors ${
+              facilityFilter === t.value
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-border text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
 
       {/* Toolbar */}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -387,21 +439,17 @@ export default function BookingsPage() {
           </div>
 
           <Select
-            items={[
-              { value: "ALL", label: "All facilities" },
-              ...facilities.map((f) => ({ value: f.id, label: f.name })),
-            ]}
-            value={facilityFilter}
-            onValueChange={(v) => setFacilityFilter(v ?? "")}
+            items={PAYMENT_FILTERS}
+            value={paymentFilter}
+            onValueChange={(v) => setPaymentFilter((v as PaymentFilter) || "ALL")}
           >
-            <SelectTrigger className="w-44" size="sm">
-              <SelectValue placeholder="All facilities" />
+            <SelectTrigger className="w-44" size="sm" aria-label="Payment status">
+              <SelectValue placeholder="All payments" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="ALL">All facilities</SelectItem>
-              {facilities.map((f) => (
-                <SelectItem key={f.id} value={f.id}>
-                  {f.name}
+              {PAYMENT_FILTERS.map((p) => (
+                <SelectItem key={p.value} value={p.value}>
+                  {p.label}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -430,7 +478,7 @@ export default function BookingsPage() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <StatCard
           label={`Bookings this ${view}`}
-          value={bookings.length}
+          value={visible.length}
           hue="navy"
           icon={<Calendar className="h-6 w-6" />}
         />
@@ -438,6 +486,11 @@ export default function BookingsPage() {
           label="Pending approval"
           value={pending}
           hue={pending > 0 ? "amber" : "navy"}
+        />
+        <StatCard
+          label="Awaiting payment"
+          value={awaitingPayment}
+          hue={awaitingPayment > 0 ? "amber" : "navy"}
         />
       </div>
 
@@ -456,13 +509,13 @@ export default function BookingsPage() {
           action={{ label: "Retry", onClick: () => load() }}
         />
       ) : view === "day" ? (
-        <DayView day={cursor} bookings={bookings} onPick={setSelected} />
+        <DayView day={cursor} bookings={visible} onPick={setSelected} />
       ) : view === "week" ? (
-        <WeekView weekStart={range.from} bookings={bookings} onPick={setSelected} />
+        <WeekView weekStart={range.from} bookings={visible} onPick={setSelected} />
       ) : (
         <MonthView
           monthStart={range.from}
-          bookings={bookings}
+          bookings={visible}
           onPick={setSelected}
           onJumpToDay={(d) => {
             setCursor(d);
@@ -549,7 +602,10 @@ function DayView({
           <span className="text-sm tabular-nums text-muted-foreground">
             {Number(b.totalPrice) > 0 ? formatSAR(b.totalPrice, b.currency || "SAR") : "—"}
           </span>
-          <StatusBadge status={b.status} />
+          <div className="flex flex-wrap items-center gap-1.5">
+            <PaymentBadge booking={b} />
+            <StatusBadge status={b.status} />
+          </div>
         </button>
       ))}
     </div>
@@ -619,6 +675,8 @@ function WeekView({
                     </p>
                     <p className="truncate text-[11px] font-medium">{b.facility?.name || "—"}</p>
                     <p className="truncate text-[10px] opacity-80">{b.customerName || "—"}</p>
+                    {b.paymentStatus === "PAID" && <p className="text-[9px] font-semibold uppercase">Paid</p>}
+                    {b.paymentStatus === "AWAITING" && <p className="text-[9px] font-semibold uppercase">Awaiting payment</p>}
                   </button>
                 ))
               )}
@@ -804,6 +862,7 @@ function BookingDetailDialog({
                 <DialogDescription className="sr-only">Booking details and status controls.</DialogDescription>
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   <StatusBadge status={booking.status} />
+                  <PaymentBadge booking={booking} />
                   <MalaebTag booking={booking} />
                 </div>
               </DialogHeader>
@@ -849,6 +908,18 @@ function BookingDetailDialog({
                   <DetailRow icon={Calendar} label="Price">
                     {formatSAR(booking.totalPrice, booking.currency || "SAR")} ·{" "}
                     {booking.partySize || 1} {(booking.partySize || 1) === 1 ? "person" : "people"}
+                  </DetailRow>
+                )}
+                {booking.invoice && (
+                  <DetailRow icon={Calendar} label="Invoice">
+                    <Link
+                      href={`/billing/invoices/${booking.invoice.id}`}
+                      className="text-primary underline-offset-2 hover:underline"
+                    >
+                      {booking.invoice.number}
+                      <ArrowRight className="ml-1 inline h-3 w-3" />
+                    </Link>
+                    <span className="ml-1 text-muted-foreground">({booking.invoice.status.toLowerCase()})</span>
                   </DetailRow>
                 )}
                 {booking.notes && (
